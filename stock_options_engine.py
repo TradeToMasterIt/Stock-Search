@@ -557,6 +557,8 @@ def scan_stock_options_swing(
             fyers_error = str(ex)
 
     final_results: List[Dict[str, Any]] = []
+    filtered_out_results: List[Dict[str, Any]] = []
+    fyers_symbol_errors: List[str] = []
     for cand in top_candidates:
         oc_info: Dict[str, Any] = {
             "checked": False,
@@ -574,17 +576,40 @@ def scan_stock_options_swing(
             "error": None,
         }
 
+        filter_reason: Optional[str] = None
+        is_filtered_out = False
+
         if fyers_client is not None:
             oc_info = _check_fyers_option_liquidity(
                 cand["symbol"], cand["direction"], cand["spot_ltp"], fyers_client
             )
             if oc_info.get("cache_hit"):
                 fyers_cache_hits += 1
-            elif oc_info.get("checked"):
+            elif oc_info.get("checked") or oc_info.get("error"):
                 fyers_calls_made += 1
 
-            if only_liquid and not oc_info.get("is_liquid", False):
-                continue
+            if not oc_info.get("checked"):
+                err_msg = oc_info.get("error") or "Option chain unavailable"
+                fyers_symbol_errors.append(f"{cand['symbol']}: {err_msg}")
+                filter_reason = f"FYERS Error: {err_msg}"
+                oc_info["iv_zone"] = "FYERS ERR"
+                oc_info["spread_quality"] = "ERR"
+            elif not oc_info.get("is_liquid", False):
+                reasons = []
+                sp = oc_info.get("spread_pct")
+                if sp is None:
+                    reasons.append("Bid-Ask N/A (Market Closed / No Quotes)")
+                elif sp > 0.8:
+                    reasons.append(f"Spread {sp:.2f}% > 0.8%")
+                oi_val = int(oc_info.get("oi") or 0)
+                if oi_val < 500000:
+                    reasons.append(f"OI {oi_val/100000.0:.1f}L < 5L")
+                vol_val = int(oc_info.get("volume") or 0)
+                if vol_val < 1000:
+                    reasons.append(f"Vol {vol_val:,} < 1,000")
+                filter_reason = " | ".join(reasons) if reasons else "Liquidity check failed"
+                if only_liquid:
+                    is_filtered_out = True
 
         plan = _compute_option_plan(
             spot_ltp=cand["spot_ltp"],
@@ -595,35 +620,40 @@ def scan_stock_options_swing(
             risk_pct=rpct,
         )
 
-        final_results.append(
-            {
-                "symbol": cand["symbol"],
-                "direction": cand["direction"],
-                "suggested_strike": f"{oc_info['suggested_strike']} {cand['direction']}",
-                "option_symbol": oc_info.get("option_symbol"),
-                "spot_ltp": cand["spot_ltp"],
-                "daily_rsi": cand["daily_rsi"],
-                "rs_vs_nifty": cand["rs_vs_nifty"],
-                "stock_roc_20": cand["stock_roc_20"],
-                "nifty_roc_20": cand["nifty_roc_20"],
-                "daily_atr": cand["daily_atr"],
-                "spread_pct": oc_info.get("spread_pct"),
-                "spread_quality": oc_info.get("spread_quality"),
-                "oi": oc_info.get("oi"),
-                "volume": oc_info.get("volume"),
-                "iv_pct": oc_info.get("iv_pct"),
-                "iv_zone": oc_info.get("iv_zone"),
-                "is_liquid": bool(oc_info.get("is_liquid", False)),
-                "fyers_checked": bool(oc_info.get("checked", False)),
-                "option_ltp": plan["option_ltp"],
-                "option_ltp_estimated": plan["option_ltp_estimated"],
-                "stock_risk_pts": plan["stock_risk_pts"],
-                "option_sl": plan["option_sl"],
-                "option_target_1": plan["option_target_1"],
-                "suggested_qty": plan["suggested_qty"],
-                "time_stop": plan["time_stop"],
-            }
-        )
+        row_item = {
+            "symbol": cand["symbol"],
+            "direction": cand["direction"],
+            "suggested_strike": f"{oc_info['suggested_strike']} {cand['direction']}",
+            "option_symbol": oc_info.get("option_symbol"),
+            "spot_ltp": cand["spot_ltp"],
+            "daily_rsi": cand["daily_rsi"],
+            "rs_vs_nifty": cand["rs_vs_nifty"],
+            "stock_roc_20": cand["stock_roc_20"],
+            "nifty_roc_20": cand["nifty_roc_20"],
+            "daily_atr": cand["daily_atr"],
+            "spread_pct": oc_info.get("spread_pct"),
+            "spread_quality": oc_info.get("spread_quality"),
+            "oi": oc_info.get("oi"),
+            "volume": oc_info.get("volume"),
+            "iv_pct": oc_info.get("iv_pct"),
+            "iv_zone": oc_info.get("iv_zone"),
+            "is_liquid": bool(oc_info.get("is_liquid", False)),
+            "fyers_checked": bool(oc_info.get("checked", False)),
+            "fyers_error": oc_info.get("error"),
+            "filter_reason": filter_reason,
+            "option_ltp": plan["option_ltp"],
+            "option_ltp_estimated": plan["option_ltp_estimated"],
+            "stock_risk_pts": plan["stock_risk_pts"],
+            "option_sl": plan["option_sl"],
+            "option_target_1": plan["option_target_1"],
+            "suggested_qty": plan["suggested_qty"],
+            "time_stop": plan["time_stop"],
+        }
+
+        if is_filtered_out:
+            filtered_out_results.append(row_item)
+        else:
+            final_results.append(row_item)
 
     return {
         "scanned_at_ist": now_ist.strftime("%Y-%m-%d %H:%M:%S IST"),
@@ -637,6 +667,8 @@ def scan_stock_options_swing(
         "fyers_live_calls": fyers_calls_made,
         "fyers_cache_hits": fyers_cache_hits,
         "fyers_error": fyers_error,
+        "fyers_symbol_errors": fyers_symbol_errors,
         "results": final_results,
+        "filtered_out_results": filtered_out_results,
         "near_setups": near_setup_matches,
     }

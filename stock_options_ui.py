@@ -160,6 +160,13 @@ def render_stock_options_swing_tab() -> None:
     if scan_res.get("fyers_error"):
         st.error(f"⚠️ Stage 2 FYERS Error: {scan_res['fyers_error']}")
 
+    sym_errors = scan_res.get("fyers_symbol_errors") or []
+    if sym_errors:
+        st.warning(
+            "⚠️ કેટલાક સ્ટોક્સ માટે FYERS Option Chain ઉપલબ્ધ નથી (ટેકનિકલ સિગ્નલ અંદાજિત LTP સાથે બતાવ્યા છે): "
+            + " | ".join(sym_errors[:5])
+        )
+
     # ------------------------------------------------------------------
     # KPI Summary Strip
     # ------------------------------------------------------------------
@@ -173,16 +180,25 @@ def render_stock_options_swing_tab() -> None:
     st.caption(
         f"🕒 Last Scan: {scan_res['scanned_at_ist']} • "
         f"FYERS Option Chain: {'ON (Max 10)' if scan_res['use_fyers_oi'] else 'OFF (Save Tokens)'} • "
-        f"Estimated LTP (`*`) is shown when FYERS is OFF (~2.5% of Spot)."
+        f"Cache Hits: {scan_res.get('fyers_cache_hits', 0)} • "
+        f"Estimated LTP (`*`) is shown when FYERS is OFF/Unavailable (~2.5% of Spot)."
     )
 
     rows = scan_res.get("results", [])
+    filtered_rows = scan_res.get("filtered_out_results", [])
     if not rows:
-        st.info(
-            "હાલની બજાર સ્થિતિમાં કોઈ પણ F&O સ્ટોક તમામ 5/5 V5 નિયમો "
-            "(અથવા લિક્વિડિટી ફિલ્ટર) પાસ કરતો નથી. "
-            "જો FYERS ON હોય તો 'Only Liquid F&O Stocks' અનચેક કરીને ફરી ચકાસી શકો."
-        )
+        if filtered_rows:
+            st.warning(
+                f"⚠️ **{len(filtered_rows)} સ્ટોક** તમામ 5/5 V5 ટેકનિકલ નિયમો પાસ કરે છે, "
+                "પરંતુ `'Only Liquid F&O Stocks'` ફિલ્ટરમાં અટક્યા છે. "
+                "નીચેનું **Liquidity Filtered** ટેબલ જુઓ (અથવા `'Only Liquid F&O Stocks'` અનચેક કરીને ફરી સ્કેન કરો)."
+            )
+        else:
+            st.info(
+                "હાલની બજાર સ્થિતિમાં કોઈ પણ F&O સ્ટોક તમામ 5/5 V5 નિયમો "
+                "(અથવા લિક્વિડિટી ફિલ્ટર) પાસ કરતો નથી. "
+                "જો FYERS ON હોય તો 'Only Liquid F&O Stocks' અનચેક કરીને ફરી ચકાસી શકો."
+            )
     else:
         table_data = []
         for r in rows:
@@ -212,6 +228,41 @@ def render_stock_options_swing_tab() -> None:
             "💡 **એક્ઝિક્યુશન નિયમ:** Target 1 (1:2 R:R) પર **50% બુક** કરો, "
             "બાકીની પોઝિશનને **1H EMA(20)** પર ટ્રેલ કરો, અને **4 સેશન્સનો Time Stop** રાખો."
         )
+
+    # ------------------------------------------------------------------
+    # Filtered-Out by Liquidity Check (5/5 Passed, Failed Spread/OI/Vol)
+    # ------------------------------------------------------------------
+    if filtered_rows:
+        st.markdown("<div style='height:8px;'></div>", unsafe_allow_html=True)
+        with st.expander(
+            f"⚠️ 5/5 Passed — Liquidity Filter દ્વારા અલગ કરેલા સ્ટોક્સ ({len(filtered_rows)})",
+            expanded=not bool(rows),
+        ):
+            st.caption(
+                "આ સ્ટોક્સ તમામ 5/5 ટેકનિકલ નિયમો પાસ કરે છે, પરંતુ લાઈવ ઓપ્શન ચેઈનમાં "
+                "Spread ≤ 0.8%, OI ≥ 5L અને Vol ≥ 1,000 શરત પૂરી થતી નથી (માર્કેટ બંધ હોય ત્યારે પણ Bid/Ask/Vol = 0 હોઈ શકે છે)."
+            )
+            filt_data = []
+            for r in filtered_rows:
+                ltp_suffix = "*" if r.get("option_ltp_estimated") else ""
+                spread_str = f"{r['spread_pct']:.2f}% ({r['spread_quality']})" if r.get("spread_pct") is not None else "—"
+                iv_str = f"{r['iv_pct']:.1f}% • {r['iv_zone']}" if r.get("iv_pct") else r["iv_zone"]
+                filt_data.append(
+                    {
+                        "Symbol": r["symbol"],
+                        "Direction (CE/PE)": f"🟢 {r['direction']} BUY" if r["direction"] == "CE" else f"🔴 {r['direction']} BUY",
+                        "Suggested Strike": r["suggested_strike"],
+                        "Spot LTP": f"₹{r['spot_ltp']:.2f}",
+                        "D-RSI / RS vs Nifty": f"{r['daily_rsi']:.1f} / {r['rs_vs_nifty']:+.2f}%",
+                        "Bid-Ask Spread %": spread_str,
+                        "OI / Vol": _fmt_oi_vol(r.get("oi"), r.get("volume")),
+                        "IV Zone": iv_str,
+                        "Opt SL": f"₹{r['option_sl']:.2f} (LTP ₹{r['option_ltp']:.1f}{ltp_suffix})",
+                        "Target 1 (1:2)": f"₹{r['option_target_1']:.2f}",
+                        "Filter Reason": r.get("filter_reason") or "Liquidity check failed",
+                    }
+                )
+            st.dataframe(pd.DataFrame(filt_data), use_container_width=True, hide_index=True)
 
     # ------------------------------------------------------------------
     # Separate Near-Setup Watchlist (4/5 Passed — Missing 1H Breakout/Breakdown)
