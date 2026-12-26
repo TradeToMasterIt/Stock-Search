@@ -47,7 +47,7 @@ def render_index_fno_intraday_tab() -> None:
                              border-radius: 999px; margin-left: 8px;">STRICT ON-DEMAND</span>
             </div>
             <div style="font-size: 12.5px; color: #94A3B8; margin-top: 4px;">
-                NIFTY 50 & BANKNIFTY • Last Closed 5m Candle (IST) • 15m Non-Repainting HTF (.shift(1)) • 30s TTL Cache • Zero Auto-Polling
+                NIFTY 50, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX & BANKEX • Last Closed 5m Candle (IST) • 15m Non-Repainting HTF (.shift(1)) • 30s TTL Cache • Zero Auto-Polling
             </div>
         </div>
         """,
@@ -57,7 +57,7 @@ def render_index_fno_intraday_tab() -> None:
     # ------------------------------------------------------------------
     # Top Control Bar
     # ------------------------------------------------------------------
-    c_api, c_idx, c_adx = st.columns([1.4, 1.3, 1.2])
+    c_api, c_idx, c_adx = st.columns([1.2, 2.0, 1.1])
     with c_api:
         use_fyers_api = st.toggle(
             "FYERS API Active",
@@ -73,13 +73,14 @@ def render_index_fno_intraday_tab() -> None:
         )
 
     with c_idx:
+        idx_display_map = {cfg["display_name"]: key for key, cfg in INDEX_CONFIG.items()}
         idx_choice = st.radio(
             "ઈન્ડેક્સ પસંદ કરો:",
-            options=["NIFTY 50", "BANKNIFTY"],
+            options=list(idx_display_map.keys()),
             horizontal=True,
             key="ifno_v4_symbol",
         )
-        symbol = "NIFTY" if idx_choice == "NIFTY 50" else "BANKNIFTY"
+        symbol = idx_display_map[idx_choice]
 
     with c_adx:
         use_adx_filter = st.toggle(
@@ -158,7 +159,7 @@ def render_index_fno_intraday_tab() -> None:
         with m_pe_chg:
             manual_pe_chg = st.number_input("Put Chg OI", value=150000, step=10000, key="ifno_v4_m_pe_chg")
         with m_max_ce:
-            default_ce_strike = 24500 if symbol == "NIFTY" else 52500
+            default_ce_strike = int(INDEX_CONFIG[symbol].get("default_ce_strike", 24500))
             manual_max_ce = st.number_input(
                 "Max Call OI Strike",
                 min_value=0,
@@ -167,7 +168,7 @@ def render_index_fno_intraday_tab() -> None:
                 key="ifno_v4_m_max_ce",
             )
         with m_max_pe:
-            default_pe_strike = 24200 if symbol == "NIFTY" else 51800
+            default_pe_strike = int(INDEX_CONFIG[symbol].get("default_pe_strike", 24200))
             manual_max_pe = st.number_input(
                 "Max Put OI Strike",
                 min_value=0,

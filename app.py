@@ -1437,6 +1437,11 @@ def scan_stock(sym):
         wing_ce_strike = seller_strikes.get('wing_ce_strike', 0)
         wing_pe_strike = seller_strikes.get('wing_pe_strike', 0)
         
+        gfs_badge_val = str(gfs_eval.get("gfs_badge", "⚪ NEUTRAL") or "⚪ NEUTRAL")
+        has_gfs_watch = bool(gfs_badge_val and ("NEUTRAL" not in gfs_badge_val.upper()))
+        is_bullish_spread_setup = bool(is_option_selling and (has_gfs_watch or is_r3_radar))
+        is_pure_option_selling = bool(is_option_selling and (not has_gfs_watch) and (not is_r3_radar))
+
         if is_sniper_buy:
             signal_cat = "🎯 Sniper Dip Buy"
             pill_class = "pill-sniper-buy"
@@ -1455,7 +1460,10 @@ def scan_stock(sym):
         elif conf['score'] >= 60 and is_1h_bull:
             signal_cat = "🟢 Bullish"
             pill_class = "pill-bullish"
-        elif is_option_selling:
+        elif is_bullish_spread_setup:
+            signal_cat = "📈 Bullish Spread (GFS/R3)"
+            pill_class = "pill-bullish"
+        elif is_pure_option_selling:
             signal_cat = "⚖️ Option Selling (Range)"
             pill_class = "pill-option-sell"
         elif conf['score'] <= 35:
@@ -1944,23 +1952,41 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
         else:
             df_res = df_all
         
+        # Dynamic classification so cached scan results also split cleanly:
+        # Stocks in Option Selling/Range with GFS WATCH or R3 ROCKET move to Bullish Spread (GFS/R3)
+        df_res = df_res.copy()
+        _sig_s = df_res["Signal"].astype(str) if "Signal" in df_res.columns else pd.Series("", index=df_res.index)
+        _gfs_s = df_res["gfs_badge"].astype(str) if "gfs_badge" in df_res.columns else pd.Series("", index=df_res.index)
+        _has_gfs = (_gfs_s.str.len() > 0) & (~_gfs_s.str.upper().str.contains("NEUTRAL", na=True))
+        _has_r3 = df_res["is_r3_radar"].fillna(False).astype(bool) if "is_r3_radar" in df_res.columns else pd.Series(False, index=df_res.index)
+        _is_opt_sell_orig = _sig_s.str.contains("Option Selling", na=False)
+        _is_bull_spread = _sig_s.str.contains("Bullish Spread", na=False) | (_is_opt_sell_orig & (_has_gfs | _has_r3))
+        df_res["is_bullish_spread"] = _is_bull_spread
+        df_res["is_pure_option_sell"] = _is_opt_sell_orig & (~_has_gfs) & (~_has_r3)
+        if _is_bull_spread.any():
+            df_res.loc[_is_bull_spread, "Signal"] = "📈 Bullish Spread (GFS/R3)"
+            if "PillClass" in df_res.columns:
+                df_res.loc[_is_bull_spread, "PillClass"] = "pill-bullish"
+
         count_sniper_buy = len(df_res[df_res["Signal"].str.contains("Sniper Dip Buy", na=False)])
         count_buy_dips = len(df_res[df_res["Signal"].str.contains("Buy on Dips", na=False)])
         count_r3_radar = len(df_res[df_res["is_r3_radar"] == True]) if "is_r3_radar" in df_res.columns else 0
         count_sniper_short = len(df_res[df_res["Signal"].str.contains("Sniper Short", na=False)])
-        count_option_sell = len(df_res[df_res["Signal"].str.contains("Option Selling", na=False)])
+        count_bullish_spread = int(df_res["is_bullish_spread"].sum())
+        count_option_sell = int(df_res["is_pure_option_sell"].sum())
         count_sell = len(df_res[df_res["Signal"].isin(["🔴 Strong Sell", "🟠 Weak / Bearish", "⚠️ Short on Bounce"])])
         
-        # Interactive Clickable KPI Cards (Top Row - 6 Strategy Cards)
+        # Interactive Clickable KPI Cards (Top Row - 7 Strategy Cards)
         if "screener_filter" not in st.session_state:
             st.session_state.screener_filter = "ALL"
             
-        kpi_cols = st.columns(6)
+        kpi_cols = st.columns(7)
         
         is_active_sniper_buy = (st.session_state.screener_filter == "SNIPER_BUY")
         is_active_buy_dips = (st.session_state.screener_filter == "BUY_DIPS")
         is_active_r3_radar = (st.session_state.screener_filter == "R3_RADAR")
         is_active_sniper_short = (st.session_state.screener_filter == "SNIPER_SHORT")
+        is_active_bull_spread = (st.session_state.screener_filter == "BULLISH_SPREAD")
         is_active_option_sell = (st.session_state.screener_filter == "OPTION_SELL")
         is_active_sell = (st.session_state.screener_filter == "SELL")
         
@@ -2006,7 +2032,17 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
 
         with kpi_cols[4]:
             if st.button(
-                f"⚖️ OPTION SELLING  \n**{count_option_sell}**  \n*Both-Side Theta Decay*",
+                f"📈 BULLISH SPREAD  \n**{count_bullish_spread}**  \n*GFS / R3 Defined-Risk*",
+                key="btn_kpi_bull_spread",
+                type="primary" if is_active_bull_spread else "secondary",
+                use_container_width=True
+            ):
+                st.session_state.screener_filter = "ALL" if is_active_bull_spread else "BULLISH_SPREAD"
+                st.rerun()
+
+        with kpi_cols[5]:
+            if st.button(
+                f"⚖️ OPTION SELLING  \n**{count_option_sell}**  \n*Pure Range (No GFS/R3)*",
                 key="btn_kpi_option_sell",
                 type="primary" if is_active_option_sell else "secondary",
                 use_container_width=True
@@ -2014,7 +2050,7 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
                 st.session_state.screener_filter = "ALL" if is_active_option_sell else "OPTION_SELL"
                 st.rerun()
 
-        with kpi_cols[5]:
+        with kpi_cols[6]:
             if st.button(
                 f"🔴 SELL / CAUTION  \n**{count_sell}**  \n*Downside Pressure*",
                 key="btn_kpi_sell_caution",
@@ -2031,7 +2067,8 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
             "BUY_DIPS": "⏳ પુલબેક તેજી (Buy on Dips - Wait 1H)",
             "R3_RADAR": "⚡ R3 ઓપ્શન રોકેટ (R3 Option Radar)",
             "SNIPER_SHORT": "🩸 સ્નાઈપર શોર્ટ (Sniper Short Sell)",
-            "OPTION_SELL": "⚖️ માત્ર ઓપ્શન સેલિંગ (Range-Bound / Neutral)",
+            "BULLISH_SPREAD": "📈 બુલિશ સ્પ્રેડ (GFS / R3 Spread)",
+            "OPTION_SELL": "⚖️ પ્યોર ઓપ્શન સેલિંગ (Range Only • No GFS/R3)",
             "SELL": "🔴 માત્ર વેચાણ સિગ્નલ (Sell / Avoid)"
         }
         reverse_filter_map = {v: k for k, v in filter_map.items()}
@@ -2066,8 +2103,10 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
             filtered_df = filtered_df[filtered_df["is_r3_radar"] == True]
         elif st.session_state.screener_filter == "SNIPER_SHORT":
             filtered_df = filtered_df[filtered_df["Signal"].str.contains("Sniper Short", na=False)]
+        elif st.session_state.screener_filter == "BULLISH_SPREAD":
+            filtered_df = filtered_df[filtered_df["is_bullish_spread"] == True]
         elif st.session_state.screener_filter == "OPTION_SELL":
-            filtered_df = filtered_df[filtered_df["Signal"].str.contains("Option Selling", na=False)]
+            filtered_df = filtered_df[filtered_df["is_pure_option_sell"] == True]
         elif st.session_state.screener_filter == "SELL":
             filtered_df = filtered_df[filtered_df["Signal"].isin(["🔴 Strong Sell", "🟠 Weak / Bearish", "⚠️ Short on Bounce"])]
             
@@ -2125,6 +2164,48 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
                             f'<div class="target-item" style="border-left: 3px solid #F87171;"><div class="target-item-title" style="color: #FCA5A5;">Target 1 (1:1.5)</div><div class="target-item-val" style="color: #F87171;">{row["Target 1 (₹)"]}</div></div>'
                             f'<div class="target-item" style="border-left: 3px solid #EF4444;"><div class="target-item-title" style="color: #F87171;">Target 2 (1:2.5)</div><div class="target-item-val" style="color: #EF4444;">{row["Target 2 (₹)"]}</div></div>'
                             f'<div class="target-item" style="border-left: 3px solid #F59E0B;"><div class="target-item-title" style="color: #FCD34D;">Stop Loss (1H)</div><div class="target-item-val" style="color: #FCD34D;">{row["Stop Loss (1H)"]}</div></div>'
+                            f'</div>'
+                        )
+                    elif "Bullish Spread" in row["Signal"] or bool(row.get("is_bullish_spread", False)):
+                        adx_v = row.get("adx", 18.0)
+                        p_di = row.get("plus_di", 20.0)
+                        m_di = row.get("minus_di", 20.0)
+                        span_v = row.get("span_20d", 8.0)
+                        curr_px = float(row.get("Price (₹)", 0.0) or 0.0)
+                        _step = 20 if curr_px < 500 else (50 if curr_px < 2500 else 100)
+                        is_r3_now = bool(row.get("is_r3_radar", False))
+                        if is_r3_now:
+                            buy_ce = int(round(curr_px / _step) * _step)
+                            sell_ce = int(max(buy_ce + 2 * _step, round(float(row.get("tc_high", buy_ce + 2 * _step)) / _step) * _step))
+                            spread_title = "📈 BULL CALL SPREAD (DEBIT • GFS + R3 ROCKET)"
+                            spread_desc = "⚡ R3 મોમેન્ટમ ચાલુ છે — Naked Call Sell ન કરશો! બ્રેકઆઉટ લાભ માટે Defined-Risk Call Spread વાપરો."
+                            leg1_lbl, leg1_val, leg1_col = "Buy CE (ATM)", f"{buy_ce} CE", "#10B981"
+                            leg2_lbl, leg2_val, leg2_col = "Sell CE (Hedge)", f"{sell_ce} CE", "#F59E0B"
+                            max_risk_lbl = "Defined Debit Risk"
+                        else:
+                            sell_pe = int(float(row.get("tc_low", curr_px * 0.97)) // _step * _step)
+                            if sell_pe >= curr_px:
+                                sell_pe = int((curr_px // _step) * _step) - _step
+                            buy_pe = max(_step, sell_pe - _step)
+                            spread_title = "📈 BULL PUT SPREAD (CREDIT • GFS WATCH)"
+                            spread_desc = "💡 GFS બુલિશ વોચ છે — સાઈડવેઝ કે અપસાઈડ બંનેમાં થીટા ડીકેનો લાભ! ફિક્સ લિમિટેડ રિસ્ક (Call Sell ટાળો)."
+                            leg1_lbl, leg1_val, leg1_col = "Sell PE (Support)", f"{sell_pe} PE", "#38BDF8"
+                            leg2_lbl, leg2_val, leg2_col = "Buy PE (Hedge)", f"{buy_pe} PE", "#10B981"
+                            max_risk_lbl = "Defined Credit Risk"
+                        targets_snippet = (
+                            f'<div class="targets-row">'
+                            f'<div class="target-item" style="border-left: 3px solid #10B981; grid-column: span 3; background: rgba(16, 185, 129, 0.10);">'
+                            f'<div class="target-item-title" style="color: #34D399;">{spread_title}</div>'
+                            f'<div style="font-size: 11px; color: #CBD5E1; margin-top: 3px;">'
+                            f'📊 <b>ADX (14):</b> {adx_v:.1f} &nbsp;|&nbsp; '
+                            f'<b>+DI:</b> {p_di:.1f} &nbsp;|&nbsp; <b>-DI:</b> {m_di:.1f} &nbsp;|&nbsp; '
+                            f'<b>20D Range:</b> {span_v:.1f}%'
+                            f'</div>'
+                            f'<div style="font-size: 11px; color: #A7F3D0; margin-top: 2px;">{spread_desc}</div>'
+                            f'</div>'
+                            f'<div class="target-item" style="border-left: 3px solid {leg1_col};"><div class="target-item-title" style="color: {leg1_col};">{leg1_lbl}</div><div class="target-item-val" style="color: {leg1_col};">{leg1_val}</div></div>'
+                            f'<div class="target-item" style="border-left: 3px solid {leg2_col};"><div class="target-item-title" style="color: {leg2_col};">{leg2_lbl}</div><div class="target-item-val" style="color: {leg2_col};">{leg2_val}</div></div>'
+                            f'<div class="target-item" style="border-left: 3px solid #34D399;"><div class="target-item-title" style="color: #6EE7B7;">Risk Type</div><div class="target-item-val" style="color: #D1FAE5; font-size: 12px;">{max_risk_lbl}</div></div>'
                             f'</div>'
                         )
                     elif "Option Selling" in row["Signal"]:

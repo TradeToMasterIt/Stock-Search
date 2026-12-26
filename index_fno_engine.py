@@ -34,6 +34,8 @@ INDEX_CONFIG: Dict[str, Dict[str, Any]] = {
         "oi_strike_buffer": 100.0,
         "lot_size": 75,
         "strike_step": 50,
+        "default_ce_strike": 24500,
+        "default_pe_strike": 24200,
     },
     "BANKNIFTY": {
         "display_name": "BANKNIFTY",
@@ -44,6 +46,56 @@ INDEX_CONFIG: Dict[str, Dict[str, Any]] = {
         "oi_strike_buffer": 250.0,
         "lot_size": 30,
         "strike_step": 100,
+        "default_ce_strike": 52500,
+        "default_pe_strike": 51800,
+    },
+    "FINNIFTY": {
+        "display_name": "FINNIFTY",
+        "fyers_symbol": "NSE:FINNIFTY-INDEX",
+        "yf_symbol": "NIFTY_FIN_SERVICE.NS",
+        "max_sl_pts": 40.0,
+        "theta_buffer": 3.0,
+        "oi_strike_buffer": 100.0,
+        "lot_size": 65,
+        "strike_step": 50,
+        "default_ce_strike": 24500,
+        "default_pe_strike": 24200,
+    },
+    "MIDCPNIFTY": {
+        "display_name": "MIDCPNIFTY",
+        "fyers_symbol": "NSE:MIDCPNIFTY-INDEX",
+        "yf_symbol": "NIFTY_MIDCAP_100.NS",
+        "max_sl_pts": 25.0,
+        "theta_buffer": 2.0,
+        "oi_strike_buffer": 50.0,
+        "lot_size": 120,
+        "strike_step": 25,
+        "default_ce_strike": 12700,
+        "default_pe_strike": 12400,
+    },
+    "SENSEX": {
+        "display_name": "SENSEX",
+        "fyers_symbol": "BSE:SENSEX-INDEX",
+        "yf_symbol": "^BSESN",
+        "max_sl_pts": 110.0,
+        "theta_buffer": 8.0,
+        "oi_strike_buffer": 300.0,
+        "lot_size": 20,
+        "strike_step": 100,
+        "default_ce_strike": 82500,
+        "default_pe_strike": 81500,
+    },
+    "BANKEX": {
+        "display_name": "BANKEX",
+        "fyers_symbol": "BSE:BANKEX-INDEX",
+        "yf_symbol": "BSE-BANK.BO",
+        "max_sl_pts": 95.0,
+        "theta_buffer": 7.0,
+        "oi_strike_buffer": 250.0,
+        "lot_size": 30,
+        "strike_step": 100,
+        "default_ce_strike": 59500,
+        "default_pe_strike": 58500,
     },
 }
 
@@ -414,12 +466,13 @@ def analyze_index_fno(
     _override_df_5m: Optional[pd.DataFrame] = None,
 ) -> Dict[str, Any]:
     """
-    Core V4 analyzer for NIFTY / BANKNIFTY intraday option buying.
+    Core V4 analyzer for all supported F&O indices intraday option buying.
     `_override_df_5m` is optional for offline testing/verification only.
     """
     sym = str(symbol or "NIFTY").upper().strip()
     if sym not in INDEX_CONFIG:
-        raise ValueError(f"Unsupported symbol '{sym}'. Use 'NIFTY' or 'BANKNIFTY'.")
+        supported = ", ".join(INDEX_CONFIG.keys())
+        raise ValueError(f"Unsupported symbol '{sym}'. Supported: {supported}.")
 
     cfg = INDEX_CONFIG[sym]
     now_ist = datetime.now(IST_TZ)
