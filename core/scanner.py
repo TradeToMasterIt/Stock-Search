@@ -313,6 +313,7 @@ def analyze_stock(sym):
         
         # Build exact Option Contract details (e.g. 'DLF 26 NOV 700 CE')
         opt_info = build_option_contract(sym, curr_p, "CE")
+        is_fno_eligible = bool(opt_info.get("is_fno_valid", True))
         opt_contract_name = opt_info["contract_name"]
         opt_fyers_symbol = opt_info["fyers_symbol"]
         otm_call_strike = opt_info["strike"]
@@ -534,6 +535,9 @@ def analyze_stock(sym):
                 if opt_analysis:
                     opt_ltp = opt_analysis.get("opt_ltp", 0.0)
                     opt_r3_val = opt_analysis.get("opt_r3", 0.0)
+                    opt_contract_name = opt_analysis.get("contract_name") or opt_contract_name
+                    opt_fyers_symbol = opt_analysis.get("fyers_symbol") or opt_fyers_symbol
+                    otm_call_strike = opt_analysis.get("strike") or otm_call_strike
                     is_option_r3_crossed = opt_analysis.get("is_option_r3_crossed", False)
                     if is_option_r3_crossed:
                         is_r3_radar = True
@@ -666,6 +670,7 @@ def analyze_stock(sym):
             "opt_put_t2": opt_put_analysis.get("t2", 0.0) if opt_put_analysis else 0.0,
             "opt_contract_name": opt_contract_name,
             "opt_fyers_symbol": opt_fyers_symbol,
+            "is_fno_eligible": is_fno_eligible,
             "opt_ltp": opt_ltp,
             "opt_sl": round(opt_ltp * 0.75, 2) if opt_ltp > 0 else 0.0,
             "opt_t1": round(opt_ltp * 1.35, 2) if opt_ltp > 0 else 0.0,
@@ -1057,7 +1062,7 @@ def run_scan_cycle(force=False, watchlist=None):
         s_name = res['symbol']
         clean_s_name = s_name.replace(".NS", "").replace(".BO", "").replace("^", "").strip().upper()
         from .fyers_order_engine import EXCLUDED_FNO_STOCKS
-        if clean_s_name in EXCLUDED_FNO_STOCKS:
+        if clean_s_name in EXCLUDED_FNO_STOCKS or not res.get("is_fno_eligible", True):
             continue
         curr_sig = res['signal']
         prev_sig = state.get(s_name)
@@ -1076,9 +1081,7 @@ def run_scan_cycle(force=False, watchlist=None):
             and not res.get('is_bull_exhausted')
             and not state.get(stage1_key)
         ):
-            stage1_alert_text = format_stage1_pre_breakout_alert(res)
-            print(f"Sending STAGE-1 PRE-BREAKOUT RADAR alert for {s_name}")
-            send_telegram_alert(stage1_alert_text)
+            # Suppressed from Telegram (Only 100% Confirmed Buy alerts sent)
             state[stage1_key] = True
             new_alerts.append(f"{s_name}: STAGE-1 PRE-BREAKOUT")
 
@@ -1091,9 +1094,7 @@ def run_scan_cycle(force=False, watchlist=None):
             and not res.get('is_bear_exhausted')
             and not state.get(stage1_put_key)
         ):
-            stage1_put_text = format_stage1_put_pre_breakout_alert(res)
-            print(f"Sending STAGE-1 BEARISH PUT SQUEEZE RADAR alert for {s_name}")
-            send_telegram_alert(stage1_put_text)
+            # Suppressed from Telegram (Only 100% Confirmed alerts sent)
             state[stage1_put_key] = True
             new_alerts.append(f"{s_name}: STAGE-1 PUT SQUEEZE RADAR")
 
@@ -1106,9 +1107,7 @@ def run_scan_cycle(force=False, watchlist=None):
             and not res.get('is_bull_exhausted')
             and not state.get(pre_r3_key)
         ):
-            pre_alert_text = format_pre_r3_radar_alert(res)
-            print(f"Sending PRE-R3 ADVANCE RADAR alert for {s_name}")
-            send_telegram_alert(pre_alert_text)
+            # Suppressed from Telegram (Only 100% Confirmed alerts sent)
             state[pre_r3_key] = True
             new_alerts.append(f"{s_name}: PRE-R3 ADVANCE RADAR")
 
@@ -1121,9 +1120,7 @@ def run_scan_cycle(force=False, watchlist=None):
             and not res.get('is_bear_exhausted')
             and not state.get(pre_put_r3_key)
         ):
-            pre_put_alert_text = format_pre_put_r3_radar_alert(res)
-            print(f"Sending PRE-PUT R3 ADVANCE RADAR alert for {s_name}")
-            send_telegram_alert(pre_put_alert_text)
+            # Suppressed from Telegram (Only 100% Confirmed alerts sent)
             state[pre_put_r3_key] = True
             new_alerts.append(f"{s_name}: PRE-PUT R3 ADVANCE RADAR")
 
@@ -1139,20 +1136,34 @@ def run_scan_cycle(force=False, watchlist=None):
         adx_val_c = float(res.get('adx_3m', 0.0) or 0.0)
         plus_di_c = float(res.get('plus_di_3m', 0.0) or 0.0)
         minus_di_c = float(res.get('minus_di_3m', 0.0) or 0.0)
-        adx_call_ok = bool(adx_val_c == 0.0 or (20.0 <= adx_val_c <= 52.0 and plus_di_c >= minus_di_c))
 
-        # Check Nifty Market Regime Direction (Minervini 75% Rule)
+        # Check Nifty Market Regime Direction & Configured Algo Guards
         from core.config import get_nifty_market_regime
         from .fyers_order_engine import load_algo_config
         algo_cfg_sc = load_algo_config()
+
+        adx_filter_on = bool(algo_cfg_sc.get("adx_filter_enabled", True))
+        exhaustion_filter_on = bool(algo_cfg_sc.get("exhaustion_climax_guard", True))
+        nifty_regime_on = bool(algo_cfg_sc.get("nifty_regime_filter", True))
+
+        adx_call_ok = True
+        if adx_filter_on and adx_val_c > 0:
+            adx_call_ok = bool(18.0 <= adx_val_c <= 55.0 and plus_di_c >= minus_di_c)
+
+        adx_put_ok = True
+        if adx_filter_on and adx_val_c > 0:
+            adx_put_ok = bool(18.0 <= adx_val_c <= 55.0 and minus_di_c >= plus_di_c)
+
         nifty_regime = get_nifty_market_regime()
         nifty_pct_sc = float(nifty_regime.get("pct", 0.0) or 0.0)
-        nifty_regime_on = bool(algo_cfg_sc.get("nifty_regime_filter", True))
 
         # If Nifty is Bearish (pct <= -0.25), Call breakout confirmation is blocked
         nifty_call_ok = not (nifty_regime_on and nifty_pct_sc <= -0.25)
         # If Nifty is Bullish (pct >= +0.25), Put breakout confirmation is blocked
         nifty_put_ok = not (nifty_regime_on and nifty_pct_sc >= 0.25)
+
+        bull_exhausted_check = bool(exhaustion_filter_on and res.get('is_bull_exhausted', False))
+        bear_exhausted_check = bool(exhaustion_filter_on and res.get('is_bear_exhausted', False))
 
         is_r3_confirmed = bool(
             (spot_at_or_above_r1 or spot_at_or_above_r2 or is_sniper_buy or "STRONG BUY" in curr_sig) and
@@ -1160,7 +1171,7 @@ def run_scan_cycle(force=False, watchlist=None):
             res.get('is_r3_rsi_confirmed', True) and
             adx_call_ok and
             nifty_call_ok and
-            not res.get('is_bull_exhausted', False) and
+            not bull_exhausted_check and
             not res.get('is_wick_rejected', False) and
             not res.get('is_chasing', False)
         )
@@ -1180,8 +1191,20 @@ def run_scan_cycle(force=False, watchlist=None):
                     new_alerts.append(f"🤖 ALGO EXEC: {s_name}")
                 else:
                     print(f"🤖 Auto-Algo Skipped/Standby: {algo_msg}")
+                    skip_info_msg = (
+                        f"ℹ️ <b>આલ્ગો સ્ટેન્ડબાય ({s_name})</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━━\n"
+                        f"• <b>કારણ:</b> {algo_msg}\n"
+                        f"• <b>સિગ્નલ:</b> 100% કન્ફર્મ બાય એલર્ટ\n"
+                        f"• ⏰ {now_ist_scan.strftime('%H:%M:%S IST')} | 🤖 Patel Trading Bot"
+                    )
+                    send_telegram_alert(skip_info_msg)
             except Exception as algo_err:
                 print(f"Error executing algo entry: {algo_err}")
+                try:
+                    send_telegram_alert(f"⚠️ <b>Algo Error ({s_name}):</b> {algo_err}")
+                except Exception:
+                    pass
 
         # 0.05 Bearish Put Option Breakout / 100% Confirmed Put Buy Alert
         spot_s1 = res.get('s1', 0)
@@ -1189,15 +1212,13 @@ def run_scan_cycle(force=False, watchlist=None):
         spot_at_or_below_s1 = bool(spot_s1 > 0 and spot_p <= spot_s1)
         spot_at_or_below_s2 = bool(spot_s2 > 0 and spot_p <= spot_s2)
         r3_put_confirmed_key = f"{s_name}_PUT_R3_CONFIRMED_{today_str}"
-        adx_put_ok = bool(adx_val_c == 0.0 or (20.0 <= adx_val_c <= 52.0 and minus_di_c >= plus_di_c))
-
         is_put_r3_confirmed = bool(
             (spot_at_or_below_s1 or spot_at_or_below_s2 or is_sniper_short or "STRONG SELL" in curr_sig) and
             res.get('is_put_r3_crossed') and
             res.get('is_put_rsi_confirmed', True) and
             adx_put_ok and
             nifty_put_ok and
-            not res.get('is_bear_exhausted', False) and
+            not bear_exhausted_check and
             not res.get('is_lower_wick_rejected', False) and
             not res.get('is_put_chasing', False)
         )
@@ -1219,15 +1240,24 @@ def run_scan_cycle(force=False, watchlist=None):
                     new_alerts.append(f"🤖 ALGO PUT EXEC: {s_name}")
                 else:
                     print(f"🤖 Auto-Algo Put Skipped: {algo_msg}")
+                    skip_info_put = (
+                        f"ℹ️ <b>આલ્ગો સ્ટેન્ડબાય ({s_name} PUT)</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━━\n"
+                        f"• <b>કારણ:</b> {algo_msg}\n"
+                        f"• <b>સિગ્નલ:</b> 100% કન્ફર્મ પુટ બાય એલર્ટ\n"
+                        f"• ⏰ {now_ist_scan.strftime('%H:%M:%S IST')} | 🤖 Patel Trading Bot"
+                    )
+                    send_telegram_alert(skip_info_put)
             except Exception as algo_err:
                 print(f"Error executing algo put entry: {algo_err}")
+                try:
+                    send_telegram_alert(f"⚠️ <b>Algo Put Error ({s_name}):</b> {algo_err}")
+                except Exception:
+                    pass
 
-        # 0.1 Standalone Option R3 Breakout (Option LTP >= Option R3 + Spot >= R2 + RSI 58-74)
+        # 0.1 Standalone Option R3 Breakout - Suppressed to prevent Telegram alert spam
         r3_alert_key = f"{s_name}_R3_{today_str}"
         if res.get('is_option_r3_crossed') and res.get('is_r3_rsi_confirmed', True) and not res.get('is_chasing', False) and not state.get(r3_alert_key) and not is_r3_confirmed:
-            alert_text = format_r3_radar_alert(res)
-            print(f"Sending R3 OPTION RADAR alert for {s_name}")
-            send_telegram_alert(alert_text)
             state[r3_alert_key] = True
             new_alerts.append(f"{s_name}: R3 OPTION RADAR")
 
@@ -1235,12 +1265,39 @@ def run_scan_cycle(force=False, watchlist=None):
         # to ensure the background auto-scanner focuses 100% on the Call & Put R2/R3 + Bollinger Squeeze setup
         # and completely protects Fyers API tokens.
 
-        # 1. Confirmed Sniper Buy (Includes exact OTM Call Strike & Option R3 level)
-        if is_sniper_buy and (prev_sig != curr_sig) and not state.get(r3_confirmed_key):
-            alert_text = format_sniper_buy_alert(res)
-            print(f"Sending SNIPER BUY alert for {s_name}")
-            send_telegram_alert(alert_text)
+        # 1. Confirmed Sniper Buy -> Send Sniper Alert (1x/day) & Execute Auto-Algo Entry
+        sniper_buy_key = f"{s_name}_SNIPER_BUY_{today_str}"
+        if is_sniper_buy and not state.get(r3_confirmed_key) and not state.get(sniper_buy_key):
+            state[sniper_buy_key] = True
             new_alerts.append(f"{s_name}: SNIPER BUY")
+            try:
+                sniper_alert_text = format_sniper_buy_alert(res)
+                send_telegram_alert(sniper_alert_text)
+            except Exception as tg_err:
+                print(f"Error sending sniper buy alert: {tg_err}")
+
+            try:
+                from .fyers_order_engine import execute_algo_entry
+                algo_ok, algo_msg = execute_algo_entry(res)
+                if algo_ok:
+                    print(f"🤖 Auto-Algo Sniper Buy Execution Success: {algo_msg}")
+                    new_alerts.append(f"🤖 ALGO SNIPER EXEC: {s_name}")
+                else:
+                    print(f"🤖 Auto-Algo Sniper Buy Skipped/Standby: {algo_msg}")
+                    skip_sniper_msg = (
+                        f"ℹ️ <b>આલ્ગો સ્ટેન્ડબાય ({s_name} - Sniper Buy)</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━━\n"
+                        f"• <b>કારણ:</b> {algo_msg}\n"
+                        f"• <b>સિગ્નલ:</b> {curr_sig}\n"
+                        f"• ⏰ {now_ist_scan.strftime('%H:%M:%S IST')} | 🤖 Patel Trading Bot"
+                    )
+                    send_telegram_alert(skip_sniper_msg)
+            except Exception as algo_err:
+                print(f"Error executing sniper algo entry: {algo_err}")
+                try:
+                    send_telegram_alert(f"⚠️ <b>Algo Sniper Error ({s_name}):</b> {algo_err}")
+                except Exception:
+                    pass
 
         # NOTE: Unconfirmed "BUY ON DIPS (Wait for 1H)" and general weak bullish alerts
         # are intentionally suppressed from Telegram to prevent message spam.

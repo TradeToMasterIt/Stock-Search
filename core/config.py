@@ -136,6 +136,26 @@ def get_nifty_market_regime() -> dict:
     except Exception:
         pass
 
+    # Live fallback to Yahoo Finance (^NSEI) if Fyers quote unavailable
+    try:
+        import yfinance as yf
+        t_nifty = yf.Ticker("^NSEI")
+        df_n = t_nifty.history(period="2d")
+        if df_n is not None and len(df_n) >= 2:
+            c_p = float(df_n.iloc[-1]["Close"])
+            p_c = float(df_n.iloc[-2]["Close"])
+            ch = c_p - p_c
+            chp = (ch / p_c) * 100.0
+            live_data = {"price": round(c_p, 2), "change": round(ch, 2), "pct": round(chp, 2), "is_bullish": ch >= 0}
+            try:
+                with open(cache_path, "w", encoding="utf-8") as fw:
+                    json.dump(live_data, fw)
+            except Exception:
+                pass
+            return live_data
+    except Exception:
+        pass
+
     if isinstance(cached_data, dict) and "pct" in cached_data and cached_data.get("price", 0) > 0:
         return cached_data
 
@@ -149,18 +169,18 @@ INDEX_WATCHLIST = [
     "NIFTY_FIN_SERVICE.NS" # FIN NIFTY
 ]
 
-# Complete Watchlist of all 181 NSE F&O Stocks (Total F&O Universe)
+# Complete Watchlist of Active NSE F&O Stocks (Excludes non-F&O / delisted derivatives)
 DEFAULT_WATCHLIST = [
-    "ABB.NS", "ABBOTINDIA.NS", "ABCAPITAL.NS", "ADANIENT.NS",
+    "ABB.NS", "ABCAPITAL.NS", "ADANIENT.NS",
     "ADANIPORTS.NS", "ADANIPOWER.NS", "ALKEM.NS", "AMBUJACEM.NS", "ANGELONE.NS",
     "APOLLOHOSP.NS", "APOLLOTYRE.NS", "ASHOKLEY.NS", "ASIANPAINT.NS", "ASTRAL.NS",
     "AUBANK.NS", "AUROPHARMA.NS", "AXISBANK.NS", "BAJAJ-AUTO.NS", "BAJAJFINSV.NS",
-    "BAJFINANCE.NS", "BANDHANBNK.NS", "BANKBARODA.NS", "BEL.NS", "BERGEPAINT.NS",
+    "BAJFINANCE.NS", "BANDHANBNK.NS", "BANKBARODA.NS", "BEL.NS",
     "BHARATFORG.NS", "BHARTIARTL.NS", "BHEL.NS", "BIOCON.NS", "BOSCHLTD.NS",
     "BPCL.NS", "BRITANNIA.NS", "BSE.NS", "CANBK.NS", "CDSL.NS",
     "CHOLAFIN.NS", "CIPLA.NS", "COALINDIA.NS", "COFORGE.NS", "COLPAL.NS",
     "CONCOR.NS", "CROMPTON.NS", "CUMMINSIND.NS", "DABUR.NS", "DALBHARAT.NS",
-    "DEEPAKNTR.NS", "DELHIVERY.NS", "DIVISLAB.NS", "DIXON.NS", "DLF.NS",
+    "DELHIVERY.NS", "DIVISLAB.NS", "DIXON.NS", "DLF.NS",
     "DRREDDY.NS", "EICHERMOT.NS", "FEDERALBNK.NS", "GAIL.NS", "GLENMARK.NS",
     "GMRAIRPORT.NS", "GODREJCP.NS", "GODREJPROP.NS", "GRASIM.NS", "HAL.NS",
     "HAVELLS.NS", "HCLTECH.NS", "HDFCAMC.NS", "HDFCBANK.NS", "HDFCLIFE.NS",
@@ -169,17 +189,17 @@ DEFAULT_WATCHLIST = [
     "IGL.NS", "INDHOTEL.NS", "INDIGO.NS", "INDUSINDBK.NS", "INDUSTOWER.NS",
     "INFY.NS", "IOC.NS", "IRCTC.NS", "IRFC.NS", "ITC.NS",
     "JINDALSTEL.NS", "JIOFIN.NS", "JSWSTEEL.NS", "JUBLFOOD.NS", "KOTAKBANK.NS",
-    "LAURUSLABS.NS", "LICHSGFIN.NS", "LT.NS", "LTIM.NS", "LUPIN.NS",
+    "LAURUSLABS.NS", "LT.NS", "LTIM.NS", "LUPIN.NS",
     "M&M.NS", "M&MFIN.NS", "MANAPPURAM.NS", "MARICO.NS", "MARUTI.NS",
     "MCX.NS", "MFSL.NS", "MOTHERSON.NS", "MPHASIS.NS", "MRF.NS",
-    "MUTHOOTFIN.NS", "NATIONALUM.NS", "NAUKRI.NS", "NESTLEIND.NS", "NHPC.NS",
+    "MUTHOOTFIN.NS", "NAUKRI.NS", "NESTLEIND.NS", "NHPC.NS",
     "NMDC.NS", "NTPC.NS", "NYKAA.NS", "OBEROIRLTY.NS", "OFSS.NS",
     "OIL.NS", "ONGC.NS", "PAGEIND.NS", "PERSISTENT.NS", "PETRONET.NS",
     "PFC.NS", "PIDILITIND.NS", "PIIND.NS", "PNB.NS", "POLYCAB.NS",
     "POWERGRID.NS", "PRESTIGE.NS", "RBLBANK.NS", "RECLTD.NS",
     "RELIANCE.NS", "RVNL.NS", "SAIL.NS", "SBICARD.NS", "SBILIFE.NS",
     "SBIN.NS", "SHREECEM.NS", "SHRIRAMFIN.NS", "SIEMENS.NS", "SOLARINDS.NS",
-    "SRF.NS", "SUNPHARMA.NS", "SUZLON.NS", "SYNGENE.NS", "TATACHEM.NS",
+    "SRF.NS", "SUNPHARMA.NS", "SUZLON.NS", "TATACHEM.NS",
     "TATACOMM.NS", "TATACONSUM.NS", "TATAELXSI.NS", "TATAMOTORS.NS", "TATAPOWER.NS",
     "TATASTEEL.NS", "TCS.NS", "TECHM.NS", "TITAN.NS", "TORNTPHARM.NS",
     "TORNTPOWER.NS", "TRENT.NS", "TVSMOTOR.NS", "ULTRACEMCO.NS", "UNITDSPR.NS",

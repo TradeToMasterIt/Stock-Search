@@ -1631,6 +1631,8 @@ if not fyers_connected:
 # Module Navigation (Dropdown Selector)
 NAV_OPTIONS = [
     "📊 Market Screener (ઓટોમેટિક સ્કેનર)",
+    "⚡ Index F&O Intraday (V4)",
+    "🔥 Stock Options Swing (V5)",
     "🤖 Fyers Auto-Algo Cockpit (ઓટો-આલ્ગો ટ્રેડિંગ)",
     "🚀 Heikin Ashi Trend Rider (બ્રિજેશ ભાટિયા)",
     "🏔️ GFS Multi-Timeframe Swing (ગ્રાન્ડફાધર-ફાધર-સન)",
@@ -5471,5 +5473,20 @@ if selected_module == "🧪 Strategy Backtester (વિન-રેટ ચકા�
                 "જ્યારે કોઈ સ્ટોક પાછલા ૧ વર્ષથી સતત મંદીમાં હોય (દા.ત. RELIANCE ૧૫૬૦ થી ૧૧૬૦ ઘટતો રહ્યો), ત્યારે કેપિટલ પ્રોટેક્શન ફિલ્ટર ફોલિંગ નાઈફ ખરીદવાનું અટકાવે છે. "
                 "આ સ્ટ્રેટેજીને અપટ્રેન્ડ ધરાવતા શેર્સ (જેમ કે TATAMOTORS, BHARTIARTL, BEL, TATASTEEL) પર ટેસ્ટ કરવાથી સાચો વિન-રેટ જોવા મળશે."
             )
+
+# =============================================================
+# STANDALONE TAB: INDEX F&O INTRADAY (V4)
+# =============================================================
+elif selected_module == "⚡ Index F&O Intraday (V4)":
+    from index_fno_ui import render_index_fno_intraday_tab
+    render_index_fno_intraday_tab()
+
+# =============================================================
+# STANDALONE TAB: STOCK OPTIONS SWING (V5)
+# =============================================================
+elif selected_module == "🔥 Stock Options Swing (V5)":
+    from stock_options_ui import render_stock_options_swing_tab
+    render_stock_options_swing_tab()
+
 
 
