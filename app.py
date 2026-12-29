@@ -1008,12 +1008,15 @@ def fetch_scanner_data(clean_sym):
     if f_sym_base == "GMRINFRA": f_sym_base = "GMRAIRPORT"
     elif f_sym_base in ["MCDOWELL-N", "MCDOWELL_N"]: f_sym_base = "UNITDSPR"
 
-    # 1. Try Fyers API first (0.3s per stock, official NSE data, zero rate-limits)
+    # 1. Try Fyers API first (unless in rate-limit cooldown)
     used_fyers = False
     try:
-        from core.fyers_auth import get_fyers_client, safe_fyers_history
+        from core.fyers_auth import get_fyers_client, safe_fyers_history, is_fyers_in_cooldown
         from datetime import datetime as _dt, timedelta as _td
-        ok_fyers, fyers_client = get_fyers_client()
+        if is_fyers_in_cooldown():
+            ok_fyers, fyers_client = False, None
+        else:
+            ok_fyers, fyers_client = get_fyers_client()
         if ok_fyers and fyers_client:
             used_fyers = True
             if is_idx:
@@ -1835,15 +1838,16 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
                 
             if results:
                 df_new = pd.DataFrame(results)
-                scanned_clean = set()
-                for s in tickers_to_scan:
-                    s_clean = s.replace(".NS", "").replace(".BO", "").replace("^", "").strip().upper()
-                    scanned_clean.add(s_clean)
-                    scanned_clean.add(s.strip().upper())
-
-                if st.session_state.screener_results is not None and not st.session_state.screener_results.empty:
-                    # Drop stale rows for symbols that were part of this fresh scan so failed stocks
-                    # are never silently masked with old prices from previous days.
+                if not is_auto_scan:
+                    # Manual fresh scan: replace results completely so ZERO stale cache rows remain
+                    merged_records = results
+                    df_master = df_new
+                elif st.session_state.screener_results is not None and not st.session_state.screener_results.empty:
+                    scanned_clean = set()
+                    for s in tickers_to_scan:
+                        s_clean = s.replace(".NS", "").replace(".BO", "").replace("^", "").strip().upper()
+                        scanned_clean.add(s_clean)
+                        scanned_clean.add(s.strip().upper())
                     existing_data = st.session_state.screener_results.to_dict('records')
                     by_sym = {
                         row['Symbol']: row
@@ -1861,7 +1865,8 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
 
                 df_master = df_master.sort_values(by=["Score", "Change (%)"], ascending=[False, False])
                 st.session_state.screener_results = df_master
-                now_str = datetime.datetime.now().strftime("%d-%m-%Y %I:%M:%S %p")
+                ist_now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=5, minutes=30)))
+                now_str = ist_now.strftime("%d-%m-%Y %I:%M:%S %p IST")
                 failed_count = max(0, total - len(results))
                 st.session_state.screener_last_updated = now_str
                 st.session_state.screener_last_scan_ts = time.time()
