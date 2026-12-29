@@ -1,13 +1,52 @@
 {
   "active_trades": [],
-  "closed_trades": [],
+  "closed_trades": [
+    {
+      "id": "ALG_20261229114044_DIVISLAB",
+      "symbol": "DIVISLAB",
+      "opt_type": "CE",
+      "contract_name": "DIVISLAB 31-DEC-2026 13200 CE",
+      "fyers_symbol": "NSE:DIVISLAB26DEC13200CE",
+      "mode": "PAPER",
+      "entry_price": 345.2,
+      "current_price": 44.65,
+      "last_valid_price": 44.65,
+      "spot_entry_price": 13195.0,
+      "spot_yf_symbol": "DIVISLAB.NS",
+      "initial_qty": 100,
+      "remaining_qty": 100,
+      "lots": 1,
+      "lot_size": 100,
+      "stop_loss": 258.9,
+      "initial_stop_loss": 258.9,
+      "target_1": 414.24,
+      "target_2": 586.84,
+      "target_1_pct": 20.0,
+      "target_2_pct": 60.0,
+      "highest_pnl_pct": 1.1,
+      "breakeven_locked": false,
+      "allocated_capital": 34520.0,
+      "entry_time": "29 Dec 2026 | 11:40:44 IST",
+      "t1_hit": false,
+      "t2_hit": false,
+      "booked_pnl": 0.0,
+      "order_id": "SIMULATED_PAPER_ORDER",
+      "status": "CLOSED (STOP LOSS HIT)",
+      "unrealized_pnl": -30055.0,
+      "pnl_pct": -87.07,
+      "quote_source": "FYERS",
+      "exit_price": 44.65,
+      "exit_time": "29 Dec 2026 | 12:49:42 IST",
+      "realized_pnl": -30055.0
+    }
+  ],
   "daily_summary": {
-    "date": "2026-11-26",
-    "realized_pnl": 0.0,
+    "date": "2026-12-29",
+    "realized_pnl": -30055.0,
     "unrealized_pnl": 0.0,
-    "total_trades": 0,
+    "total_trades": 1,
     "winning_trades": 0,
-    "losing_trades": 0,
+    "losing_trades": 1,
     "breakeven_trades": 0
   },
   "archived_trades": [
@@ -269,6 +308,78 @@
       "pnl_pct": 0.0,
       "exit_time": "26 Nov 2026 | 14:50:28 IST",
       "realized_pnl": 0.0
+    },
+    {
+      "id": "ALG_20261228143522_BANK NIFTY",
+      "symbol": "BANK NIFTY",
+      "opt_type": "CE",
+      "contract_name": "BANKNIFTY 31-DEC-2026 63300 CE",
+      "fyers_symbol": "NSE:BANKNIFTY26DEC63300CE",
+      "mode": "PAPER",
+      "entry_price": 640.11,
+      "current_price": 640.11,
+      "last_valid_price": 640.11,
+      "spot_entry_price": 63263.3,
+      "spot_yf_symbol": "BANK NIFTY.NS",
+      "initial_qty": 15,
+      "remaining_qty": 15,
+      "lots": 1,
+      "lot_size": 15,
+      "stop_loss": 480.08,
+      "initial_stop_loss": 480.08,
+      "target_1": 768.13,
+      "target_2": 1088.19,
+      "target_1_pct": 20.0,
+      "target_2_pct": 60.0,
+      "highest_pnl_pct": 0.0,
+      "breakeven_locked": false,
+      "allocated_capital": 9601.65,
+      "entry_time": "28 Dec 2026 | 14:35:22 IST",
+      "t1_hit": false,
+      "t2_hit": false,
+      "booked_pnl": 0.0,
+      "order_id": "SIMULATED_PAPER_ORDER",
+      "status": "CLOSED (EOD AUTO-EXPIRED)",
+      "unrealized_pnl": 0.0,
+      "pnl_pct": 0.0,
+      "quote_source": "UNAVAILABLE",
+      "exit_time": "29 Dec 2026 | 15:30:00 IST"
+    },
+    {
+      "id": "ALG_20261228150210_ICICIBANK",
+      "symbol": "ICICIBANK",
+      "opt_type": "CE",
+      "contract_name": "ICICIBANK 31-DEC-2026 1660 CE",
+      "fyers_symbol": "NSE:ICICIBANK26DEC1660CE",
+      "mode": "PAPER",
+      "entry_price": 31.88,
+      "current_price": 32.55,
+      "last_valid_price": 32.55,
+      "spot_entry_price": 1650.1,
+      "spot_yf_symbol": "ICICIBANK.NS",
+      "initial_qty": 700,
+      "remaining_qty": 700,
+      "lots": 1,
+      "lot_size": 700,
+      "stop_loss": 23.91,
+      "initial_stop_loss": 23.91,
+      "target_1": 38.26,
+      "target_2": 54.2,
+      "target_1_pct": 20.0,
+      "target_2_pct": 60.0,
+      "highest_pnl_pct": 2.1,
+      "breakeven_locked": false,
+      "allocated_capital": 22316.0,
+      "entry_time": "28 Dec 2026 | 15:02:10 IST",
+      "t1_hit": false,
+      "t2_hit": false,
+      "booked_pnl": 0.0,
+      "order_id": "SIMULATED_PAPER_ORDER",
+      "status": "CLOSED (EOD AUTO-EXPIRED)",
+      "unrealized_pnl": 469.0,
+      "pnl_pct": 2.1,
+      "quote_source": "PAPER_YF_SPOT",
+      "exit_time": "29 Dec 2026 | 15:30:00 IST"
     }
   ],
   "algo_logs": [
@@ -341,6 +452,76 @@
       "action": "ORDER_EXECUTED",
       "reason": "HCLTECH 26-NOV-2026 1800 CE (CE) @ ₹30.00 (1 Lots)",
       "status": "SUCCESS"
+    },
+    {
+      "timestamp": "14:35:23 IST",
+      "symbol": "BANK NIFTY",
+      "action": "ORDER_EXECUTED",
+      "reason": "BANKNIFTY 31-DEC-2026 63300 CE (CE) @ ₹640.11 (1 Lots)",
+      "status": "SUCCESS"
+    },
+    {
+      "timestamp": "15:02:12 IST",
+      "symbol": "ICICIBANK",
+      "action": "ORDER_EXECUTED",
+      "reason": "ICICIBANK 31-DEC-2026 1660 CE (CE) @ ₹31.88 (1 Lots)",
+      "status": "SUCCESS"
+    },
+    {
+      "timestamp": "19:05:29 IST",
+      "symbol": "IOC",
+      "action": "MARKET_CLOSED",
+      "reason": "Market is Closed",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "19:05:45 IST",
+      "symbol": "MARICO",
+      "action": "MARKET_CLOSED",
+      "reason": "Market is Closed",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "11:40:45 IST",
+      "symbol": "DIVISLAB",
+      "action": "ORDER_EXECUTED",
+      "reason": "DIVISLAB 31-DEC-2026 13200 CE (CE) @ ₹345.20 (1 Lots)",
+      "status": "SUCCESS"
+    },
+    {
+      "timestamp": "12:49:49 IST",
+      "symbol": "OBEROIRLTY",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "12:51:52 IST",
+      "symbol": "MRF",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "12:57:54 IST",
+      "symbol": "NIFTY 50",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "12:57:56 IST",
+      "symbol": "ALKEM",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "13:10:03 IST",
+      "symbol": "ABB",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
     }
   ]
 }

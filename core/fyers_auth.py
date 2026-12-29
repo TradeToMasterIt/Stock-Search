@@ -355,52 +355,91 @@ def test_fyers_connection(force_refresh: bool = False) -> tuple[bool, dict | str
     return False, f"Fyers API Error: {last_profile_resp}"
 
 # -------------------------------------------------------------
-# Rate-Limited Safe API Callers (5 req/sec Standard Plan Limit)
+# Rate-Limited Safe API Callers (Standard Plan: 5 req/sec, 50 req/min)
 # -------------------------------------------------------------
 _fyers_rate_lock = threading.Lock()
 _last_fyers_req_ts = 0.0
-_daily_history_cache = {}  # Daily candles don't change intra-day: (symbol, resolution, from, to) -> res
+_fyers_req_timestamps = []  # Sliding 60s window for per-minute quota protection
+_FYERS_MAX_PER_MIN = 45     # Safety margin under Standard plan 50 req/min limit
+_DAILY_CACHE_TTL_SEC = 60.0 # Refresh daily candle Close (live LTP) every 60s during market hours
+_daily_history_cache = {}   # (symbol, resolution, from, to) -> (timestamp, res)
 _quotes_cache = {}          # Short-lived quotes cache (15s): symbols_str -> (timestamp, res)
 _optionchain_cache = {}     # Short-lived option chain cache (60s): symbol_str -> (timestamp, res)
 
+
+def _throttle_fyers_request():
+    """Enforces min 0.25s spacing and max 45 req/min across all threads."""
+    global _last_fyers_req_ts, _fyers_req_timestamps
+    with _fyers_rate_lock:
+        now = time.time()
+        # Prune timestamps older than 60s
+        _fyers_req_timestamps = [ts for ts in _fyers_req_timestamps if (now - ts) < 60.0]
+
+        # If close to 50/min limit, wait briefly instead of tripping -360/1015
+        if len(_fyers_req_timestamps) >= _FYERS_MAX_PER_MIN:
+            oldest = _fyers_req_timestamps[0]
+            wait_sec = 60.0 - (now - oldest) + 0.1
+            if 0 < wait_sec <= 5.0:
+                time.sleep(wait_sec)
+                now = time.time()
+                _fyers_req_timestamps = [ts for ts in _fyers_req_timestamps if (now - ts) < 60.0]
+
+        elapsed = now - _last_fyers_req_ts
+        if elapsed < 0.25:
+            time.sleep(0.25 - elapsed)
+            now = time.time()
+
+        _last_fyers_req_ts = now
+        _fyers_req_timestamps.append(now)
+
+
+def _is_fyers_hard_limit(res: dict) -> bool:
+    """Returns True for quota/per-minute limits where retrying immediately won't help."""
+    code = res.get("code")
+    msg = str(res.get("message", "")).lower()
+    return (
+        code in [-360, 1015]
+        or "5,000 requests/day" in msg
+        or "standard plan limit" in msg
+        or "too many requests" in msg
+        or "requests/minute" in msg
+    )
+
+
 def safe_fyers_history(fyers_client, data: dict, retries: int = 2) -> dict:
     """
-    Thread-safe history caller with strict rate-limiting (max 4.5 req/sec).
-    Prevents 'Standard plan limit of 5 requests/second' errors.
-    Automatically retries with backoff if rate-limited.
-    Caches completed daily candles to eliminate thousands of duplicate requests per day.
+    Thread-safe history caller with strict rate-limiting (max 4 req/sec, 45 req/min).
+    Automatically retries transient errors; fails fast on -360/1015 so callers can fall back.
+    Uses a short 60s TTL for daily candles so intraday Close/LTP stays live.
     """
-    global _last_fyers_req_ts, _daily_history_cache
+    global _daily_history_cache
     sym = data.get("symbol", "")
     res_code = str(data.get("resolution", "")).upper()
     range_from = str(data.get("range_from", ""))
     range_to = str(data.get("range_to", ""))
 
-    # Daily candle cache key
+    # Daily candle cache key with short TTL so intraday LTP stays fresh
     cache_key = (sym, res_code, range_from, range_to)
     if res_code in ["D", "1D"] and cache_key in _daily_history_cache:
-        return _daily_history_cache[cache_key]
+        c_ts, c_val = _daily_history_cache[cache_key]
+        if (time.time() - c_ts) < _DAILY_CACHE_TTL_SEC:
+            return c_val
 
     for attempt in range(retries + 1):
-        with _fyers_rate_lock:
-            now = time.time()
-            elapsed = now - _last_fyers_req_ts
-            if elapsed < 0.22:
-                time.sleep(0.22 - elapsed)
-            _last_fyers_req_ts = time.time()
+        _throttle_fyers_request()
 
         try:
             res = fyers_client.history(data=data)
             if isinstance(res, dict):
                 msg = str(res.get("message", "")).lower()
-                if res.get("code") == -360 or "5,000 requests/day" in msg or "standard plan limit" in msg:
-                    return res  # Daily plan quota exhausted, do not retry
+                if _is_fyers_hard_limit(res):
+                    return res  # Fail fast so yfinance fallback can run
                 if "requests/second" in msg or "limit" in msg or res.get("code") in [-99, 429]:
                     time.sleep(0.4 + attempt * 0.25)
                     continue
-                # Cache successful daily history
+                # Cache successful daily history briefly
                 if res.get("s") == "ok" and res_code in ["D", "1D"]:
-                    _daily_history_cache[cache_key] = res
+                    _daily_history_cache[cache_key] = (time.time(), res)
             return res
         except Exception as e:
             if attempt < retries:
@@ -415,7 +454,7 @@ def safe_fyers_optionchain(fyers_client, data: dict, retries: int = 1) -> dict:
     Thread-safe optionchain caller with rate-limiting and 60s in-memory cache
     to verify exact NSE F&O strikes and filter out non-F&O stocks.
     """
-    global _last_fyers_req_ts, _optionchain_cache
+    global _optionchain_cache
     sym = str(data.get("symbol", ""))
     strikecount = str(data.get("strikecount", 5))
     cache_key = f"{sym}_{strikecount}"
@@ -427,18 +466,13 @@ def safe_fyers_optionchain(fyers_client, data: dict, retries: int = 1) -> dict:
             return c_val
 
     for attempt in range(retries + 1):
-        with _fyers_rate_lock:
-            now = time.time()
-            elapsed = now - _last_fyers_req_ts
-            if elapsed < 0.22:
-                time.sleep(0.22 - elapsed)
-            _last_fyers_req_ts = time.time()
+        _throttle_fyers_request()
 
         try:
             res = fyers_client.optionchain(data=data)
             if isinstance(res, dict):
                 msg = str(res.get("message", "")).lower()
-                if res.get("code") == -360 or "5,000 requests/day" in msg or "standard plan limit" in msg:
+                if _is_fyers_hard_limit(res):
                     return res
                 if "requests/second" in msg or "limit" in msg or res.get("code") in [-99, 429]:
                     time.sleep(0.4 + attempt * 0.25)
@@ -458,7 +492,7 @@ def safe_fyers_quotes(fyers_client, data: dict, retries: int = 2) -> dict:
     Thread-safe quotes caller with strict rate-limiting and 15s in-memory cache
     to protect against token rate limit exhaustion during rapid multi-stock scans.
     """
-    global _last_fyers_req_ts, _quotes_cache
+    global _quotes_cache
     syms = str(data.get("symbols", ""))
     now_ts = time.time()
 
@@ -469,19 +503,14 @@ def safe_fyers_quotes(fyers_client, data: dict, retries: int = 2) -> dict:
             return c_val
 
     for attempt in range(retries + 1):
-        with _fyers_rate_lock:
-            now = time.time()
-            elapsed = now - _last_fyers_req_ts
-            if elapsed < 0.22:
-                time.sleep(0.22 - elapsed)
-            _last_fyers_req_ts = time.time()
+        _throttle_fyers_request()
 
         try:
             res = fyers_client.quotes(data=data)
             if isinstance(res, dict):
                 msg = str(res.get("message", "")).lower()
-                if res.get("code") == -360 or "5,000 requests/day" in msg or "standard plan limit" in msg:
-                    return res  # Daily plan quota exhausted, do not retry
+                if _is_fyers_hard_limit(res):
+                    return res  # Fail fast on quota/per-minute limit
                 if "requests/second" in msg or "limit" in msg or res.get("code") in [-99, 429]:
                     time.sleep(0.4 + attempt * 0.25)
                     continue
