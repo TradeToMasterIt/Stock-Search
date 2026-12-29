@@ -536,6 +536,41 @@
       "action": "KILL_SWITCH",
       "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
       "status": "STANDBY"
+    },
+    {
+      "timestamp": "14:21:06 IST",
+      "symbol": "FINNIFTY",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "14:25:07 IST",
+      "symbol": "BRITANNIA",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "14:49:10 IST",
+      "symbol": "CIPLA",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "14:49:12 IST",
+      "symbol": "COLPAL",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "14:49:15 IST",
+      "symbol": "TORNTPOWER",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
     }
   ]
 }

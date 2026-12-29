@@ -1114,7 +1114,7 @@ def fetch_scanner_data(clean_sym):
                 ticker_sym = f"{clean_norm}.NS"
 
             ticker = yf.Ticker(ticker_sym)
-            df_d = ticker.history(period="4y", interval="1d")
+            df_d = ticker.history(period="2y", interval="1d", timeout=15)
             if is_idx:
                 if 'Volume' not in df_d.columns or df_d['Volume'].isna().all() or (df_d['Volume'] == 0).all():
                     df_d['Volume'] = 1_000_000.0
@@ -1127,7 +1127,7 @@ def fetch_scanner_data(clean_sym):
             if df_d.empty or len(df_d) < 30:
                 return None
 
-            df_1h = ticker.history(period="1mo", interval="1h")
+            df_1h = ticker.history(period="1mo", interval="1h", timeout=15)
             if is_idx:
                 if 'Volume' not in df_1h.columns or df_1h['Volume'].isna().all() or (df_1h['Volume'] == 0).all():
                     df_1h['Volume'] = 1_000_000.0
@@ -1811,25 +1811,25 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
             
             if is_auto_scan:
                 with st.spinner(f"🔄 લાઈવ માર્કેટ સ્કેનર ઓટો-અપડેટ થઈ રહ્યું છે ({total} શેરો)..."):
-                    with ThreadPoolExecutor(max_workers=5) as executor:
+                    with ThreadPoolExecutor(max_workers=8) as executor:
                         future_to_stock = {executor.submit(scan_stock, sym): sym for sym in tickers_to_scan}
                         for future in as_completed(future_to_stock):
                             try:
-                                res = future.result(timeout=10)
+                                res = future.result(timeout=30)
                                 if res:
                                     results.append(res)
                             except Exception:
                                 pass
             else:
                 progress_bar = st.progress(0, text="સ્કેનિંગ શરૂ થઈ રહ્યું છે...")
-                with ThreadPoolExecutor(max_workers=5) as executor:
+                with ThreadPoolExecutor(max_workers=8) as executor:
                     future_to_stock = {executor.submit(scan_stock, sym): sym for sym in tickers_to_scan}
                     completed = 0
                     for future in as_completed(future_to_stock):
                         completed += 1
                         progress_bar.progress(completed / total, text=f"સ્કેનિંગ પ્રગતિમાં છે... ({completed}/{total} શેરો પૂરા થયા)")
                         try:
-                            res = future.result(timeout=10)
+                            res = future.result(timeout=30)
                             if res:
                                 results.append(res)
                         except Exception:
