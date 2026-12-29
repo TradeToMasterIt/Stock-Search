@@ -362,9 +362,20 @@ _last_fyers_req_ts = 0.0
 _fyers_req_timestamps = []  # Sliding 60s window for per-minute quota protection
 _FYERS_MAX_PER_MIN = 45     # Safety margin under Standard plan 50 req/min limit
 _DAILY_CACHE_TTL_SEC = 60.0 # Refresh daily candle Close (live LTP) every 60s during market hours
+_fyers_cooldown_until = 0.0 # Circuit breaker timestamp when -360/1015 is hit
 _daily_history_cache = {}   # (symbol, resolution, from, to) -> (timestamp, res)
 _quotes_cache = {}          # Short-lived quotes cache (15s): symbols_str -> (timestamp, res)
 _optionchain_cache = {}     # Short-lived option chain cache (60s): symbol_str -> (timestamp, res)
+
+
+def is_fyers_in_cooldown() -> bool:
+    """Returns True if Fyers recently returned -360/1015 and callers should fall back immediately."""
+    return time.time() < _fyers_cooldown_until
+
+
+def _trigger_fyers_cooldown(seconds: float = 60.0):
+    global _fyers_cooldown_until
+    _fyers_cooldown_until = max(_fyers_cooldown_until, time.time() + seconds)
 
 
 def _throttle_fyers_request():
@@ -409,10 +420,13 @@ def _is_fyers_hard_limit(res: dict) -> bool:
 def safe_fyers_history(fyers_client, data: dict, retries: int = 2) -> dict:
     """
     Thread-safe history caller with strict rate-limiting (max 4 req/sec, 45 req/min).
-    Automatically retries transient errors; fails fast on -360/1015 so callers can fall back.
+    Automatically retries transient errors; fails fast on -360/1015 with a 60s circuit breaker.
     Uses a short 60s TTL for daily candles so intraday Close/LTP stays live.
     """
     global _daily_history_cache
+    if is_fyers_in_cooldown():
+        return {"s": "error", "code": -360, "message": "Fyers rate-limit cooldown active"}
+
     sym = data.get("symbol", "")
     res_code = str(data.get("resolution", "")).upper()
     range_from = str(data.get("range_from", ""))
@@ -433,6 +447,7 @@ def safe_fyers_history(fyers_client, data: dict, retries: int = 2) -> dict:
             if isinstance(res, dict):
                 msg = str(res.get("message", "")).lower()
                 if _is_fyers_hard_limit(res):
+                    _trigger_fyers_cooldown(60.0)
                     return res  # Fail fast so yfinance fallback can run
                 if "requests/second" in msg or "limit" in msg or res.get("code") in [-99, 429]:
                     time.sleep(0.4 + attempt * 0.25)

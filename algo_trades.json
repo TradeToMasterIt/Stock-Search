@@ -522,6 +522,20 @@
       "action": "KILL_SWITCH",
       "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
       "status": "STANDBY"
+    },
+    {
+      "timestamp": "13:46:57 IST",
+      "symbol": "CROMPTON",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
+    },
+    {
+      "timestamp": "13:49:00 IST",
+      "symbol": "JUBLFOOD",
+      "action": "KILL_SWITCH",
+      "reason": "Daily Kill-Switch is ACTIVE (Max Loss Hit)",
+      "status": "STANDBY"
     }
   ]
 }
