@@ -1048,51 +1048,50 @@ def fetch_scanner_data(clean_sym):
                 candles_d = res_d.get("candles", [])
             if not candles_d or len(candles_d) < 30:
                 used_fyers = False # Fall back to yfinance if Fyers rate-limited or unavailable
-
-            h1_req = {
-                "symbol": f_sym,
-                "resolution": "60",
-                "date_format": "1",
-                "range_from": from_1h,
-                "range_to": to_d,
-                "cont_flag": "1"
-            }
-            res_1h = safe_fyers_history(fyers_client, h1_req)
-            candles_1h = res_1h.get("candles", []) if isinstance(res_1h, dict) else []
-
-            if candles_d and len(candles_d) >= 30 and candles_1h:
-                df_d = pd.DataFrame(candles_d, columns=['Timestamp', 'Open', 'High', 'Low', 'Close', 'Volume'])
-                df_d['Date'] = pd.to_datetime(df_d['Timestamp'], unit='s')
-                df_d.set_index('Date', inplace=True)
-
-                df_1h = pd.DataFrame(candles_1h, columns=['Timestamp', 'Open', 'High', 'Low', 'Close', 'Volume'])
-                df_1h['Date'] = pd.to_datetime(df_1h['Timestamp'], unit='s')
-                df_1h.set_index('Date', inplace=True)
-
-                if is_idx:
-                    if 'Volume' not in df_d.columns or df_d['Volume'].isna().all() or (df_d['Volume'] == 0).all():
-                        df_d['Volume'] = 1_000_000.0
-                    else:
-                        df_d['Volume'] = df_d['Volume'].fillna(1_000_000.0)
-                    if 'Volume' not in df_1h.columns or df_1h['Volume'].isna().all() or (df_1h['Volume'] == 0).all():
-                        df_1h['Volume'] = 1_000_000.0
-                    else:
-                        df_1h['Volume'] = df_1h['Volume'].fillna(1_000_000.0)
-
-                # Resample weekly and monthly in memory (0 network calls)
-                df_w = df_d.resample('W-FRI').agg({
-                    'Open': 'first', 'High': 'max', 'Low': 'min', 'Close': 'last', 'Volume': 'sum'
-                }).dropna()
-                df_m = df_d.resample('ME').agg({
-                    'Open': 'first', 'High': 'max', 'Low': 'min', 'Close': 'last', 'Volume': 'sum'
-                }).dropna()
-
-                return df_d, df_w, df_m, df_1h
             else:
-                return None
+                h1_req = {
+                    "symbol": f_sym,
+                    "resolution": "60",
+                    "date_format": "1",
+                    "range_from": from_1h,
+                    "range_to": to_d,
+                    "cont_flag": "1"
+                }
+                res_1h = safe_fyers_history(fyers_client, h1_req)
+                candles_1h = res_1h.get("candles", []) if isinstance(res_1h, dict) else []
+
+                if candles_1h:
+                    df_d = pd.DataFrame(candles_d, columns=['Timestamp', 'Open', 'High', 'Low', 'Close', 'Volume'])
+                    df_d['Date'] = pd.to_datetime(df_d['Timestamp'], unit='s')
+                    df_d.set_index('Date', inplace=True)
+
+                    df_1h = pd.DataFrame(candles_1h, columns=['Timestamp', 'Open', 'High', 'Low', 'Close', 'Volume'])
+                    df_1h['Date'] = pd.to_datetime(df_1h['Timestamp'], unit='s')
+                    df_1h.set_index('Date', inplace=True)
+
+                    if is_idx:
+                        if 'Volume' not in df_d.columns or df_d['Volume'].isna().all() or (df_d['Volume'] == 0).all():
+                            df_d['Volume'] = 1_000_000.0
+                        else:
+                            df_d['Volume'] = df_d['Volume'].fillna(1_000_000.0)
+                        if 'Volume' not in df_1h.columns or df_1h['Volume'].isna().all() or (df_1h['Volume'] == 0).all():
+                            df_1h['Volume'] = 1_000_000.0
+                        else:
+                            df_1h['Volume'] = df_1h['Volume'].fillna(1_000_000.0)
+
+                    # Resample weekly and monthly in memory (0 network calls)
+                    df_w = df_d.resample('W-FRI').agg({
+                        'Open': 'first', 'High': 'max', 'Low': 'min', 'Close': 'last', 'Volume': 'sum'
+                    }).dropna()
+                    df_m = df_d.resample('ME').agg({
+                        'Open': 'first', 'High': 'max', 'Low': 'min', 'Close': 'last', 'Volume': 'sum'
+                    }).dropna()
+
+                    return df_d, df_w, df_m, df_1h
+                else:
+                    used_fyers = False # Fall back to yfinance if 1H Fyers data failed
     except Exception:
-        if used_fyers:
-            return None
+        used_fyers = False
 
     # 2. Fallback to yfinance only if Fyers was not used
     if not used_fyers:
@@ -1836,11 +1835,22 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
                 
             if results:
                 df_new = pd.DataFrame(results)
+                scanned_clean = set()
+                for s in tickers_to_scan:
+                    s_clean = s.replace(".NS", "").replace(".BO", "").replace("^", "").strip().upper()
+                    scanned_clean.add(s_clean)
+                    scanned_clean.add(s.strip().upper())
+
                 if st.session_state.screener_results is not None and not st.session_state.screener_results.empty:
-                    # Upsert new results into master dataframe by Symbol
-                    existing_df = st.session_state.screener_results
-                    existing_data = existing_df.to_dict('records')
-                    by_sym = {row['Symbol']: row for row in existing_data}
+                    # Drop stale rows for symbols that were part of this fresh scan so failed stocks
+                    # are never silently masked with old prices from previous days.
+                    existing_data = st.session_state.screener_results.to_dict('records')
+                    by_sym = {
+                        row['Symbol']: row
+                        for row in existing_data
+                        if str(row.get('Symbol', '')).upper() not in scanned_clean
+                        and str(row.get('FullSymbol', '')).upper() not in scanned_clean
+                    }
                     for row in results:
                         by_sym[row['Symbol']] = row
                     merged_records = list(by_sym.values())
@@ -1851,7 +1861,8 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
 
                 df_master = df_master.sort_values(by=["Score", "Change (%)"], ascending=[False, False])
                 st.session_state.screener_results = df_master
-                now_str = datetime.datetime.now().strftime("%I:%M:%S %p")
+                now_str = datetime.datetime.now().strftime("%d-%m-%Y %I:%M:%S %p")
+                failed_count = max(0, total - len(results))
                 st.session_state.screener_last_updated = now_str
                 st.session_state.screener_last_scan_ts = time.time()
 
@@ -1860,6 +1871,9 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
                     cache_obj = {
                         "timestamp": now_str,
                         "basket": selected_basket,
+                        "total_scanned": total,
+                        "updated_count": len(results),
+                        "failed_count": failed_count,
                         "data": merged_records
                     }
                     with open("screener_cache.json", "w", encoding="utf-8") as f:
@@ -1867,13 +1881,15 @@ if selected_module == "📊 Market Screener (ઓટોમેટિક સ્ક�
                 except Exception:
                     pass
 
+                if failed_count > 0:
+                    st.warning(f"⚠️ {total} માંથી {len(results)} સ્ટોક્સના live ભાવ અપડેટ થયા; {failed_count} સ્ટોક્સ fail થયા (જૂના ભાવ હટાવી દેવામાં આવ્યા છે).")
                 if is_auto_scan:
                     st.toast(f"🔄 લાઈવ માર્કેટ સ્કેનર આપમેળે અપડેટ થયું! ({now_str})", icon="✅")
                 else:
-                    st.toast(f"✅ સફળતાપૂર્વક {len(results)} સ્ટોક્સનું મલ્ટી-ટાઇમફ્રેમ સ્કેનિંગ પૂરું થયું!", icon="🚀")
+                    st.toast(f"✅ સફળતાપૂર્વક {len(results)}/{total} સ્ટોક્સનું લાઈવ સ્કેનિંગ પૂરું થયું!", icon="🚀")
             else:
                 if not is_auto_scan:
-                    st.error("કોઈ સ્ટોકનો ડેટા મળ્યો નથી. કૃપા કરીને સિમ્બોલ ચકાસો.")
+                    st.error("કોઈ સ્ટોકનો લાઈવ ડેટા મળ્યો નથી (Fyers API rate limit અથવા network error). કૃપા કરીને થોડી વાર પછી ફરી પ્રયાસ કરો.")
         finally:
             st.session_state.is_screener_scanning = False
 
