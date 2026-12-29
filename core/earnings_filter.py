@@ -57,13 +57,26 @@ def check_earnings_blackout(symbol: str, blackout_days: int = 10) -> Dict[str, A
             - reason (str): Explanation in Gujarati.
     """
     clean_sym = symbol.replace(".NS", "").replace(".BO", "").replace("^", "").strip().upper()
+    if clean_sym in {"NSEI", "BSESN", "NSEBANK", "NIFTY", "BANKNIFTY", "FINNIFTY", "SENSEX", "NIFTY_FIN_SERVICE"}:
+        return {
+            "symbol": clean_sym,
+            "is_blackout": False,
+            "earnings_date": None,
+            "days_until_earnings": None,
+            "status_badge": "🟢 SAFE (Index)",
+            "reason": "Index માટે earnings blackout લાગુ પડતું નથી."
+        }
+
     now_ist = get_ist_now().date()
     cache = load_earnings_cache()
     
     cached_info = cache.get(clean_sym)
     scheduled_dt = None
+    checked_today = False
     
     if cached_info and isinstance(cached_info, dict):
+        if cached_info.get("updated_at") == now_ist.isoformat():
+            checked_today = True
         d_str = cached_info.get("earnings_date")
         if d_str:
             try:
@@ -71,8 +84,8 @@ def check_earnings_blackout(symbol: str, blackout_days: int = 10) -> Dict[str, A
             except Exception:
                 scheduled_dt = None
 
-    # If cache not present or expired (past date), try checking via yfinance safely
-    if not scheduled_dt or scheduled_dt < now_ist:
+    # If not already checked today and cache is missing/expired, try checking via yfinance safely
+    if (not checked_today) and (not scheduled_dt or scheduled_dt < now_ist):
         try:
             import yfinance as yf
             t = yf.Ticker(f"{clean_sym}.NS")
@@ -94,13 +107,12 @@ def check_earnings_blackout(symbol: str, blackout_days: int = 10) -> Dict[str, A
         except Exception:
             pass
 
-        # Update cache if found
-        if scheduled_dt:
-            cache[clean_sym] = {
-                "earnings_date": scheduled_dt.isoformat(),
-                "updated_at": now_ist.isoformat()
-            }
-            save_earnings_cache(cache)
+        # Cache result (even if None) so we don't spam Yahoo Finance on every scan
+        cache[clean_sym] = {
+            "earnings_date": scheduled_dt.isoformat() if scheduled_dt else None,
+            "updated_at": now_ist.isoformat()
+        }
+        save_earnings_cache(cache)
 
     # Evaluate Blackout Condition
     if scheduled_dt:
